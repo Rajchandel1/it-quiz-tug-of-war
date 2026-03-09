@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IT Tug of War - Rapid Fire</title>
+    
+    <!-- 1. INCLUDE FIREBASE SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --panel-bg: #1e293b;
+            --text-light: #f8fafc;
+            --team-a: #3b82f6;
+            --team-b: #ec4899;
+            --success: #22c55e;
+            --danger: #ef4444;
+            --accent: #6366f1;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        
+        body { 
+            background-color: var(--bg-dark); 
+            color: var(--text-light); 
+            height: 100vh; 
+            width: 100vw;
+            overflow: hidden; 
+        }
+
+        .view-section {
+            width: 100%;
+            height: 100%;
+            display: none; 
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            position: absolute;
+            top: 0; left: 0;
+            background-color: var(--bg-dark);
+            z-index: 10;
+        }
+        .view-section.active { display: flex; }
+
+        .btn { 
+            padding: 12px 24px; border: none; border-radius: 8px; 
+            font-weight: bold; cursor: pointer; transition: 0.2s; 
+            font-size: 1rem; width: 100%; margin-top: 10px;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: #4f46e5; }
+        .btn-secondary { background: #475569; color: white; }
+
+        /* --- LANDING VIEW --- */
+        .mode-selector { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; margin-top: 30px; }
+        .card {
+            background: var(--panel-bg); padding: 2rem; border-radius: 16px;
+            width: 280px; border: 1px solid #334155; text-align: center;
+            cursor: pointer; transition: 0.3s; box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .card:hover { transform: translateY(-5px); border-color: var(--accent); }
+        .card h3 { color: var(--accent); margin-bottom: 10px; }
+
+        #join-form-box {
+            background: var(--panel-bg); padding: 2rem; border-radius: 16px;
+            width: 90%; max-width: 350px; text-align: center; border: 1px solid #334155; display: none;
+        }
+        input[type="text"] {
+            width: 100%; padding: 12px; margin: 15px 0; border-radius: 6px;
+            border: 1px solid #475569; background: #0f172a; color: white;
+            font-size: 1.2rem; text-align: center; text-transform: uppercase; letter-spacing: 2px;
+        }
+
+        /* --- ADMIN SETUP VIEW --- */
+        .setup-container { text-align: center; padding: 20px; max-width: 800px; }
+        .code-display {
+            font-family: monospace; font-size: 2.5rem; color: var(--success);
+            background: #000; padding: 15px 30px; border-radius: 8px;
+            margin: 10px 0; letter-spacing: 3px; user-select: all; cursor: pointer;
+            border: 2px solid #334155;
+        }
+        .status-text { font-size: 1.2rem; margin-top: 20px; color: #94a3b8; }
+
+        /* --- GAME UI --- */
+        #game-layout { width: 100%; height: 100%; display: flex; flex-direction: column; }
+        header { padding: 10px 20px; background: var(--panel-bg); border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+        main { flex: 1; position: relative; overflow: hidden; }
+
+        /* Center Stage */
+        #center-stage {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #ffffff; display: flex; justify-content: center; align-items: center;
+        }
+        .win-line { position: absolute; height: 100%; width: 4px; z-index: 2; border-right: 3px dashed #ccc; }
+        .win-line.left { left: 15%; border-color: var(--team-a); }
+        .win-line.right { right: 15%; border-left: 3px dashed; border-right: none; border-color: var(--team-b); }
+        
+        #tug-image { 
+            height: 70vh; width: auto; object-fit: contain; 
+            transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); z-index: 3; 
+        }
+
+        /* Player Panel */
+        #player-panel {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            width: 90%; max-width: 500px; background: rgba(30, 41, 59, 0.95);
+            padding: 20px; border-radius: 12px; border: 1px solid #475569;
+            z-index: 20; backdrop-filter: blur(5px); box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            transition: all 0.3s;
+        }
+        .q-text { font-size: 1.1rem; margin-bottom: 15px; font-weight: bold; line-height: 1.4; }
+        .q-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .q-btn { 
+            background: #334155; border: 1px solid #475569; color: white; padding: 15px; 
+            border-radius: 6px; cursor: pointer; transition: 0.2s; font-size: 1rem; font-weight: bold;
+        }
+        .q-btn:hover { background: #475569; }
+        .q-btn.locked { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+        .state-normal { border-color: #475569; }
+        .state-locked { border-color: var(--danger); background: rgba(239, 68, 68, 0.1); }
+        .state-won { border-color: var(--success); background: rgba(34, 197, 94, 0.1); }
+
+        /* Admin Dashboard */
+        #admin-panel {
+            position: absolute; top: 60px; right: 20px; width: 280px;
+            background: var(--panel-bg); border: 1px solid #334155;
+            border-radius: 12px; padding: 15px; max-height: 80vh; overflow-y: auto;
+            z-index: 30; display: none;
+        }
+        .log-box { background: #0f172a; padding: 10px; border-radius: 6px; font-family: monospace; font-size: 0.8rem; height: 200px; overflow-y: auto; margin-top: 10px; border: 1px solid #334155; }
+        .log-entry { margin-bottom: 5px; border-bottom: 1px solid #334155; padding-bottom: 2px; }
+        
+        /* Win Modal */
+        #win-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 100; display: none; justify-content: center; align-items: center; flex-direction: column; }
+
+        @media (max-width: 768px) {
+            .mode-selector { flex-direction: column; width: 100%; }
+            .card { width: 100%; }
+            #admin-panel { width: 90%; right: 5%; top: 50px; max-height: 40vh; }
+            #player-panel { width: 95%; bottom: 10px; padding: 15px; }
+            #tug-image { height: 50vh; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- === VIEW 1: LANDING === -->
+    <section id="view-landing" class="view-section active">
+        <h1 style="font-size: 2.5rem; text-align: center; margin-bottom: 10px;">
+            IT <span style="color:var(--accent)">Tug of War</span>
+        </h1>
+        <div id="mode-cards" class="mode-selector">
+            <div class="card" onclick="goToCreateGame()">
+                <h3>🛠 Create Game</h3>
+                <p>Host the match.</p>
+            </div>
+            <div class="card" onclick="showJoinForm()">
+                <h3>🎮 Join Game</h3>
+                <p>Enter code to play.</p>
+            </div>
+        </div>
+        <div id="join-form-box">
+            <h3 style="margin-bottom: 10px;">Enter Team Code</h3>
+            <input type="text" id="join-input" placeholder="CODE HERE" maxlength="4">
+            <button class="btn btn-primary" onclick="submitJoin()">JOIN ROOM</button>
+            <button class="btn btn-secondary" onclick="hideJoinForm()">BACK</button>
+        </div>
+    </section>
+
+    <!-- === VIEW 2: ADMIN SETUP === -->
+    <section id="view-admin-setup" class="view-section">
+        <div class="setup-container">
+            <h2>Game Lobby</h2>
+            <p style="color: #94a3b8; margin-bottom: 30px;">Share this code with teams</p>
+            <div>
+                <div style="color: var(--accent); font-weight: bold; font-size: 1.2rem;">ROOM CODE</div>
+                <div id="room-code-display" class="code-display" onclick="copyCode(this)">----</div>
+            </div>
+            <div id="lobby-status" class="status-text">Waiting for players...</div>
+            
+            <!-- FIX: Removed display:none. Button is now visible immediately. -->
+            <button id="btn-start-match" class="btn btn-primary" style="width: 250px; margin: 20px auto;" onclick="startMatch()">START MATCH</button>
+            
+            <button class="btn btn-secondary" style="width: 200px; margin: 0 auto;" onclick="location.reload()">Cancel</button>
+        </div>
+    </section>
+
+    <!-- === VIEW 3: GAME PLAY === -->
+    <section id="view-game" class="view-section">
+        <div id="game-layout">
+            <header>
+                <div style="font-weight: bold; font-size: 1.2rem;">IT TUG OF WAR</div>
+                <div id="role-indicator" style="padding: 5px 10px; border-radius: 4px; font-weight: bold; background: #334155;">Spectator</div>
+            </header>
+            <main>
+                <div id="center-stage">
+                    <div class="win-line left"></div>
+                    <div class="win-line right"></div>
+                    <img src="https://z-cdn-media.chatglm.cn/files/a190306c-54bc-4597-bf2b-161fae71c7bc.png?auth_key=1871611672-b3369ef4ad074ae7968711f3b31c25ff-0-edab37de132c39068feb605b35d111f5" id="tug-image">
+                </div>
+                <div id="admin-panel">
+                    <h3 style="border-bottom: 1px solid #334155; padding-bottom: 5px;">Admin Controls</h3>
+                    <div style="margin: 10px 0; font-size: 0.9rem;">
+                        Rope: <span id="admin-rope-pos" style="color: var(--accent)">50%</span><br>
+                        Round: <span id="admin-round-status">--</span>
+                    </div>
+                    <h4 style="margin-top: 15px; font-size: 0.9rem;">Live Feed</h4>
+                    <div class="log-box" id="admin-logs"></div>
+                    <button class="btn btn-secondary" style="margin-top: 10px; padding: 5px;" onclick="resetGame()">Reset Game</button>
+                </div>
+                <div id="player-panel" class="state-normal">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.85rem; color: #94a3b8;">
+                        <span id="player-status">Get Ready...</span>
+                    </div>
+                    <div class="q-text" id="q-text">Waiting for question...</div>
+                    <div class="q-options" id="q-options"></div>
+                </div>
+            </main>
+        </div>
+    </section>
+
+    <!-- Win Modal -->
+    <div id="win-modal">
+        <h1 id="win-title" style="font-size: 3rem; margin-bottom: 20px;">WINNER!</h1>
+        <button class="btn btn-primary" style="width: 200px;" onclick="location.reload()">Exit</button>
+    </div>
+
+    <script>
+        // ==========================================
+        // 2. YOUR FIREBASE CONFIG
+        // ==========================================
+        const firebaseConfig = {
+          apiKey: "AIzaSyBcHgFKsFoXZOsdXyrEOX7wUkco8xs_VWM",
+          authDomain: "it-tug-war.firebaseapp.com",
+          projectId: "it-tug-war",
+          storageBucket: "it-tug-war.firebasestorage.app",
+          messagingSenderId: "251103572577",
+          appId: "1:251103572577:web:84e596d7f1b581f3f8b020",
+          measurementId: "G-F63EHGZVNR",
+          databaseURL: "https://it-tug-war-default-rtdb.asia-southeast1.firebasedatabase.app/" 
+        };
+        
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // --- DATA ---
+        const QUESTIONS = [
+            { q: "What does HTML stand for?", o: ["Hyper Text Markup Lang", "Home Tool Markup", "Hyperlinks Text", "Hyper Tool Markup"], a: 0 },
+            { q: "Which language is for styling?", o: ["Java", "Python", "CSS", "C++"], a: 2 },
+            { q: "Brain of the computer?", o: ["RAM", "CPU", "HDD", "GPU"], a: 1 },
+            { q: "What is 1024 MB?", o: ["1 KB", "1 GB", "1 TB", "1 PB"], a: 1 },
+            { q: "Who owns Android?", o: ["Apple", "Microsoft", "Google", "Samsung"], a: 2 },
+            { q: "HTTP 404 means?", o: ["OK", "Error", "Not Found", "Forbidden"], a: 2 },
+            { q: "Python comment symbol?", o: ["//", "/*", "#", "--"], a: 2 },
+            { q: "Shortcut for Copy?", o: ["Ctrl+V", "Ctrl+C", "Ctrl+X", "Ctrl+Z"], a: 1 },
+            { q: "Which is NOT a language?", o: ["Java", "Python", "HTML", "C++"], a: 2 },
+            { q: "Java file extension?", o: [".java", ".js", ".jav", ".jp"], a: 0 }
+        ];
+
+        let myRole = 'spectator'; 
+        let myName = '';
+        let roomId = null;
+        let roomRef = null; 
+
+        // --- NAVIGATION ---
+        function switchView(viewId) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+        }
+
+        function showJoinForm() {
+            document.getElementById('mode-cards').style.display = 'none';
+            document.getElementById('join-form-box').style.display = 'block';
+        }
+
+        function hideJoinForm() {
+            document.getElementById('join-form-box').style.display = 'none';
+            document.getElementById('mode-cards').style.display = 'flex';
+        }
+
+        function copyCode(el) {
+            navigator.clipboard.writeText(el.textContent);
+            const original = el.textContent;
+            el.textContent = "COPIED!";
+            setTimeout(() => el.textContent = original, 1000);
+        }
+
+        // --- BACKEND: CREATE GAME ---
+        function goToCreateGame() {
+            const roomCode = Math.floor(1000 + Math.random() * 9000).toString();
+            roomId = roomCode; 
+
+            const initialState = {
+                room_code: roomCode,
+                status: 'LOBBY',
+                rope_pos: 50,
+                q_index: -1,
+                round_status: 'FINISHED',
+                locked_team: null,
+                attempts: { A: false, B: false },
+                logs: [] 
+            };
+
+            db.ref('rooms/' + roomId).set(initialState)
+                .then(() => {
+                    myRole = 'admin';
+                    myName = "Admin";
+                    document.getElementById('room-code-display').textContent = roomCode;
+                    
+                    // FIX: Ensure button is visible
+                    const btn = document.getElementById('btn-start-match');
+                    btn.style.display = 'block'; 
+                    
+                    switchView('view-admin-setup');
+                    
+                    // Start listening immediately so admin sees logs if any join
+                    listenToGame(); 
+                })
+                .catch(err => alert("Error: " + err.message));
+        }
+
+        // --- BACKEND: JOIN GAME ---
+        function submitJoin() {
+            const input = document.getElementById('join-input').value.trim().toUpperCase();
+            roomId = input;
+
+            db.ref('rooms/' + roomId).once('value', (snapshot) => {
+                const data = snapshot.val();
+                if (!data) {
+                    alert("Invalid Room Code!");
+                    return;
+                }
+
+                const teamChoice = prompt("Join as (Type A or B):").toUpperCase();
+                if (teamChoice !== 'A' && teamChoice !== 'B') {
+                    alert("Must type A or B");
+                    return;
+                }
+
+                myRole = teamChoice;
+                myName = `Team ${teamChoice}`;
+                enterGameUI();
+            });
+        }
+
+        function enterGameUI() {
+            switchView('view-game');
+            const badge = document.getElementById('role-indicator');
+            badge.textContent = myName;
+            
+            if (myRole === 'admin') {
+                badge.style.background = 'var(--accent)';
+                document.getElementById('admin-panel').style.display = 'block';
+                document.getElementById('player-panel').style.display = 'none';
+            } else {
+                badge.style.background = myRole === 'A' ? 'var(--team-a)' : 'var(--team-b)';
+                document.getElementById('admin-panel').style.display = 'none';
+                document.getElementById('player-panel').style.display = 'block';
+            }
+            listenToGame();
+        }
+
+        // --- REALTIME LISTENER ---
+        function listenToGame() {
+            if (roomRef) roomRef.off();
+            
+            roomRef = db.ref('rooms/' + roomId);
+            roomRef.on('value', (snapshot) => {
+                const state = snapshot.val();
+                if (state) {
+                    updateUI(state);
+                }
+            });
+        }
+
+        // --- ACTIONS ---
+
+        function startMatch() {
+            const btn = document.getElementById('btn-start-match');
+            btn.disabled = true;
+            btn.textContent = "Starting...";
+            
+            roomRef.update({
+                status: 'PLAYING',
+                q_index: 0,
+                round_status: 'ACTIVE',
+                attempts: { A: false, B: false },
+                locked_team: null,
+                rope_pos: 50
+            }).then(() => { 
+                addLog("Match Started by Admin"); 
+                enterGameUI(); // Move admin to game view
+            });
+        }
+
+        function triggerNextQuestion() {
+            roomRef.transaction((state) => {
+                if (!state) return;
+                if(state.status === 'FINISHED') return; 
+                state.q_index = (state.q_index || 0) + 1;
+                if(state.q_index >= QUESTIONS.length) state.q_index = 0; 
+                state.round_status = 'ACTIVE';
+                state.locked_team = null;
+                state.attempts = { A: false, B: false };
+                return state;
+            }).then(() => {
+                addLogToDB("New Question Loaded");
+            });
+        }
+
+        function submitAnswer(selected, correct) {
+            const btns = document.querySelectorAll('.q-btn');
+            btns.forEach(b => b.classList.add('locked'));
+
+            roomRef.transaction((state) => {
+                if (!state || state.status === 'FINISHED') return;
+                if (state.round_status === 'FINISHED') return;
+                if (state.locked_team === myRole) return;
+                if (state.attempts[myRole]) return; 
+
+                state.attempts[myRole] = true;
+
+                if (selected === correct) {
+                    state.round_status = 'FINISHED';
+                    let pull = myRole === 'A' ? -15 : 15;
+                    state.rope_pos += pull;
+                    if(state.rope_pos < 0) state.rope_pos = 0;
+                    if(state.rope_pos > 100) state.rope_pos = 100;
+                    state.last_action = `${myRole === 'A' ? "Team A" : "Team B"} CORRECT!`;
+                    
+                    if (state.rope_pos <= 15 || state.rope_pos >= 85) {
+                        state.status = 'FINISHED';
+                        state.last_action += " - GAME OVER";
+                    }
+
+                } else {
+                    state.locked_team = myRole;
+                    state.last_action = `${myRole === 'A' ? "Team A" : "Team B"} WRONG! Locked.`;
+                    
+                    if (state.attempts.A && state.attempts.B) {
+                        state.round_status = 'FINISHED';
+                        state.last_action += " - Both failed.";
+                    }
+                }
+                return state;
+            }, (error, committed, snapshot) => {
+                if (error) {
+                    console.error("Transaction failed", error);
+                    btns.forEach(b => b.classList.remove('locked'));
+                } else if (committed) {
+                    const state = snapshot.val();
+                    
+                    if (state.round_status === 'FINISHED' && state.status !== 'FINISHED') {
+                        addLogToDB(state.last_action);
+                        setTimeout(() => { triggerNextQuestion(); }, 1500);
+                    } else if (state.status === 'FINISHED') {
+                        addLogToDB(state.last_action);
+                    } else {
+                        addLogToDB(state.last_action);
+                    }
+                }
+            });
+        }
+
+        function addLogToDB(msg) {
+            const logEntry = { msg, time: new Date().toLocaleTimeString() };
+            roomRef.child('logs').push(logEntry);
+        }
+
+        function addLog(msg) { addLogToDB(msg); }
+
+        function resetGame() {
+            if(confirm("Delete this room?")) {
+                roomRef.remove();
+                location.reload();
+            }
+        }
+
+        // --- UI UPDATES ---
+        function updateUI(state) {
+            document.getElementById('tug-image').style.transform = `translateX(${(state.rope_pos - 50) * 0.7}vw)`;
+
+            if (myRole === 'admin') {
+                document.getElementById('admin-rope-pos').textContent = state.rope_pos + "%";
+                document.getElementById('admin-round-status').textContent = state.round_status === 'ACTIVE' ? "Active" : "Round Over";
+                const logsDiv = document.getElementById('admin-logs');
+                if (state.logs) {
+                    logsDiv.innerHTML = Object.values(state.logs).reverse().map(l => 
+                        `<div class="log-entry" style="color: #94a3b8;">[${l.time}] ${l.msg}</div>`
+                    ).join('');
+                }
+            }
+
+            if (myRole !== 'admin' && state.status === 'PLAYING') {
+                const q = QUESTIONS[state.q_index];
+                if (!q) return;
+
+                const amILocked = state.locked_team === myRole;
+                const roundOver = state.round_status === 'FINISHED';
+                const panel = document.getElementById('player-panel');
+                const status = document.getElementById('player-status');
+
+                if (roundOver) {
+                    status.textContent = "Round Over! Next Q coming...";
+                    status.style.color = "var(--success)";
+                    panel.className = "state-won";
+                } else if (amILocked) {
+                    status.textContent = "LOCKED! Wrong Answer.";
+                    status.style.color = "var(--danger)";
+                    panel.className = "state-locked";
+                } else {
+                    status.textContent = "YOUR TURN!";
+                    status.style.color = "var(--text-light)";
+                    panel.className = "state-normal";
+                }
+
+                if (document.getElementById('q-text').textContent !== q.q) {
+                    document.getElementById('q-text').textContent = q.q;
+                    const optsDiv = document.getElementById('q-options');
+                    optsDiv.innerHTML = '';
+                    q.o.forEach((opt, idx) => {
+                        const btn = document.createElement('button');
+                        btn.className = 'q-btn';
+                        btn.textContent = opt;
+                        btn.onclick = () => submitAnswer(idx, q.a);
+                        optsDiv.appendChild(btn);
+                    });
+                }
+
+                const btns = document.querySelectorAll('.q-btn');
+                btns.forEach(btn => {
+                    if (roundOver || amILocked) btn.classList.add('locked');
+                    else btn.classList.remove('locked');
+                });
+            }
+
+            if (state.status === 'FINISHED') {
+                const modal = document.getElementById('win-modal');
+                if (modal.style.display !== 'flex') {
+                    const winTitle = document.getElementById('win-title');
+                    if (state.rope_pos <= 15) {
+                        winTitle.textContent = "TEAM A WINS!";
+                        winTitle.style.color = "var(--team-a)";
+                    } else {
+                        winTitle.textContent = "TEAM B WINS!";
+                        winTitle.style.color = "var(--team-b)";
+                    }
+                    modal.style.display = 'flex';
+                }
+            }
+        }
+    </script>
+</body>
+</html>
